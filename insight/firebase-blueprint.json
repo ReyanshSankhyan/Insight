@@ -1,0 +1,130 @@
+{
+  "entities": {
+    "users": {
+      "title": "User",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "email": { "type": "string", "format": "email", "description": "User email address" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "photoURL": { "type": "string", "description": "User profile photo URL" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Account creation timestamp" },
+        "tier": { "type": "string", "enum": ["basic", "pro", "elite"], "description": "Subscription tier" },
+        "settings": {
+          "type": "object",
+          "description": "User preferences",
+          "properties": {
+            "confirmDelete": { "type": "boolean", "description": "Confirm before deleting entries" },
+            "theme": { "type": "string", "enum": ["light", "dark"], "description": "UI Theme" },
+            "notifications": { "type": "boolean", "description": "Enable notifications" },
+            "shareMilestones": { "type": "boolean", "description": "Automatically share habit milestones" }
+          }
+        }
+      },
+      "required": ["uid", "email", "createdAt", "tier"]
+    },
+    "posts": {
+      "title": "Community Post",
+      "description": "User shared post",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Post ID" },
+        "userId": { "type": "string", "description": "Author UID" },
+        "userDisplayName": { "type": "string", "description": "Author Name" },
+        "userPhotoURL": { "type": "string", "description": "Author Photo" },
+        "type": { "type": "string", "enum": ["text", "challenge", "milestone"], "description": "Post type" },
+        "content": { "type": "string", "description": "Text content" },
+        "habitId": { "type": "string", "description": "Linked Habit ID" },
+        "habitTitle": { "type": "string", "description": "Habit Title Snapshot" },
+        "streak": { "type": "number", "description": "Streak count" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" }
+      },
+      "required": ["id", "userId", "type", "createdAt"]
+    },
+    "habits": {
+      "title": "Habit",
+      "description": "A habit to be tracked",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Habit ID" },
+        "userId": { "type": "string", "description": "Owner UID" },
+        "title": { "type": "string", "description": "Habit title" },
+        "description": { "type": "string", "description": "Habit description" },
+        "frequency": { "type": "string", "enum": ["daily", "weekly"], "description": "Frequency of the habit" },
+        "targetDays": { "type": "array", "items": { "type": "number" }, "description": "Days of the week (0-6) for the habit" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "archived": { "type": "boolean", "description": "Whether the habit is archived" }
+      },
+      "required": ["id", "userId", "title", "frequency", "createdAt", "archived"]
+    },
+    "habitLogs": {
+      "title": "Habit Log",
+      "description": "Record of a habit completion",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Log ID" },
+        "habitId": { "type": "string", "description": "Reference to Habit ID" },
+        "userId": { "type": "string", "description": "Owner UID" },
+        "date": { "type": "string", "format": "date", "description": "Date of completion (YYYY-MM-DD)" },
+        "completedAt": { "type": "string", "format": "date-time", "description": "Timestamp of completion" },
+        "notes": { "type": "string", "description": "Optional notes" }
+      },
+      "required": ["id", "habitId", "userId", "date", "completedAt"]
+    },
+    "journals": {
+      "title": "Journal Entry",
+      "description": "Reflective journal entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Entry ID" },
+        "userId": { "type": "string", "description": "Owner UID" },
+        "content": { "type": "string", "description": "Journal content" },
+        "mood": { "type": "string", "enum": ["happy", "neutral", "sad", "anxious", "excited", "tired"], "description": "Mood associated with entry" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" }
+      },
+      "required": ["id", "userId", "content", "createdAt"]
+    },
+    "goals": {
+      "title": "Goal",
+      "description": "User goal",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Goal ID" },
+        "userId": { "type": "string", "description": "Owner UID" },
+        "title": { "type": "string", "description": "Goal title" },
+        "description": { "type": "string", "description": "Goal description" },
+        "deadline": { "type": "string", "format": "date", "description": "Target date (YYYY-MM-DD)" },
+        "status": { "type": "string", "enum": ["active", "completed"], "description": "Goal status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" }
+      },
+      "required": ["id", "userId", "title", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "users",
+      "description": "User profiles"
+    },
+    "habits/{habitId}": {
+      "schema": "habits",
+      "description": "Habit definitions"
+    },
+    "habitLogs/{logId}": {
+      "schema": "habitLogs",
+      "description": "Completion logs"
+    },
+    "journals/{journalId}": {
+      "schema": "journals",
+      "description": "Journal entries"
+    },
+    "goals/{goalId}": {
+      "schema": "goals",
+      "description": "User goals"
+    },
+    "posts/{postId}": {
+      "schema": "posts",
+      "description": "Community feed"
+    }
+  }
+}

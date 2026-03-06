@@ -1,0 +1,299 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {userId} (matches Auth UID)
+    // Fields:
+    //   - uid: string (required, immutable) - Firebase Auth UID
+    //   - email: string (required, email format) - User email
+    //   - displayName: string (optional) - User display name
+    //   - photoURL: string (optional, url format) - User photo
+    //   - createdAt: timestamp (required, immutable) - Creation time
+    //   - tier: string (required, enum: 'basic', 'pro', 'elite') - Subscription tier
+    //
+    // Collection: habits
+    // Document ID: {habitId}
+    // Fields:
+    //   - id: string (required) - Habit ID
+    //   - userId: string (required, immutable) - Owner UID
+    //   - title: string (required, min 1, max 100) - Habit title
+    //   - description: string (optional, max 500) - Description
+    //   - frequency: string (required, enum: 'daily', 'weekly')
+    //   - targetDays: list of numbers (optional) - Days 0-6
+    //   - createdAt: timestamp (required, immutable)
+    //   - archived: boolean (required)
+    //
+    // Collection: habitLogs
+    // Document ID: {logId}
+    // Fields:
+    //   - id: string (required)
+    //   - habitId: string (required)
+    //   - userId: string (required, immutable)
+    //   - date: string (required, YYYY-MM-DD)
+    //   - completedAt: timestamp (required)
+    //   - notes: string (optional, max 200)
+    //
+    // Collection: goals
+    // Document ID: {goalId}
+    // Fields:
+    //   - id: string (required)
+    //   - userId: string (required, immutable)
+    //   - title: string (required, min 1, max 100)
+    //   - description: string (optional, max 500)
+    //   - deadline: string (optional, YYYY-MM-DD)
+    //   - status: string (required, enum: 'active', 'completed')
+    //   - createdAt: timestamp (required, immutable)
+    //
+    // Collection: posts
+    // Document ID: {postId}
+    // Fields:
+    //   - id: string (required)
+    //   - userId: string (required, immutable)
+    //   - userDisplayName: string (optional, max 50)
+    //   - userPhotoURL: string (optional, url)
+    //   - type: string (required, enum: 'text', 'challenge', 'milestone')
+    //   - content: string (optional, max 500)
+    //   - habitId: string (optional)
+    //   - habitTitle: string (optional, max 100)
+    //   - streak: number (optional)
+    //   - createdAt: timestamp (required, immutable)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && (
+        (resource != null && resource.data.userId == request.auth.uid) ||
+        (resource == null && request.resource != null && request.resource.data.userId == request.auth.uid)
+      );
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) || request.resource.data.uid == resource.data.uid;
+    }
+    
+    function userIdUnchanged() {
+      return !('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid;
+    }
+
+    function userIdNotModified() {
+      return !('userId' in request.resource.data) || request.resource.data.userId == resource.data.userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidString(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+             request.resource.data[field].size() >= minLen &&
+             request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return ! (field in request.resource.data) ||
+             (request.resource.data[field] is string &&
+              request.resource.data[field].size() >= minLen &&
+              request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+             (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+    
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    function isRecent() {
+      return request.resource.data.createdAt == request.time;
+    }
+    
+    function fieldUnchanged(field) {
+      return !(field in request.resource.data) || request.resource.data[field] == resource.data[field];
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.tier == 'admin' ||
+          (request.auth.token.email == "reyanshsankhyan1@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidSettings(settings) {
+      let allowedKeys = ['confirmDelete', 'theme', 'notifications', 'shareMilestones'];
+      return settings.keys().hasOnly(allowedKeys) &&
+             (!('confirmDelete' in settings) || settings.confirmDelete is bool) &&
+             (!('theme' in settings) || settings.theme in ['light', 'dark']) &&
+             (!('notifications' in settings) || settings.notifications is bool) &&
+             (!('shareMilestones' in settings) || settings.shareMilestones is bool);
+    }
+
+    function isValidUser(data) {
+      let allowedFields = ['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'tier', 'settings'];
+      let tiers = ['basic', 'pro', 'elite', 'admin'];
+      
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(['uid', 'email', 'createdAt', 'tier']) &&
+             data.uid == request.auth.uid &&
+             isValidEmail(data.email) &&
+             isValidOptionalString('displayName', 1, 50) &&
+             isValidOptionalString('photoURL', 1, 500) &&
+             (data.photoURL == null || isValidUrl(data.photoURL)) &&
+             data.createdAt is timestamp &&
+             data.tier in tiers &&
+             (!('settings' in data) || isValidSettings(data.settings));
+    }
+
+    function isValidHabit(data) {
+      let allowedFields = ['id', 'userId', 'title', 'description', 'frequency', 'targetDays', 'createdAt', 'archived'];
+      let frequencies = ['daily', 'weekly'];
+      
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(['id', 'userId', 'title', 'frequency', 'createdAt', 'archived']) &&
+             data.userId == request.auth.uid &&
+             isValidString('title', 1, 100) &&
+             isValidOptionalString('description', 0, 500) &&
+             data.frequency in frequencies &&
+             (!('targetDays' in data) || (data.targetDays is list && data.targetDays.size() <= 7)) &&
+             data.createdAt is timestamp &&
+             data.archived is bool;
+    }
+
+    function isValidHabitLog(data) {
+      let allowedFields = ['id', 'habitId', 'userId', 'date', 'completedAt', 'notes'];
+      
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(['id', 'habitId', 'userId', 'date', 'completedAt']) &&
+             data.userId == request.auth.uid &&
+             isValidString('habitId', 1, 100) &&
+             isValidDateString(data.date) &&
+             data.completedAt is timestamp &&
+             isValidOptionalString('notes', 0, 200);
+    }
+
+    function isValidJournal(data) {
+      let allowedFields = ['id', 'userId', 'content', 'mood', 'createdAt'];
+      let moods = ['happy', 'neutral', 'sad', 'anxious', 'excited', 'tired'];
+      
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(['id', 'userId', 'content', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             isValidString('content', 1, 5000) &&
+             (!('mood' in data) || data.mood in moods) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidGoal(data) {
+      let allowedFields = ['id', 'userId', 'title', 'description', 'deadline', 'status', 'createdAt'];
+      let statuses = ['active', 'completed'];
+      
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(['id', 'userId', 'title', 'status', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             isValidString('title', 1, 100) &&
+             isValidOptionalString('description', 0, 500) &&
+             (!('deadline' in data) || data.deadline == null || isValidDateString(data.deadline)) &&
+             data.status in statuses &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidPost(data) {
+      let allowedFields = ['id', 'userId', 'userDisplayName', 'userPhotoURL', 'type', 'content', 'habitId', 'habitTitle', 'streak', 'createdAt'];
+      let types = ['text', 'challenge', 'milestone'];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(['id', 'userId', 'type', 'createdAt']) &&
+             data.userId == request.auth.uid &&
+             data.type in types &&
+             isValidOptionalString('userDisplayName', 1, 50) &&
+             (!('userPhotoURL' in data) || (data.userPhotoURL is string && isValidUrl(data.userPhotoURL))) &&
+             isValidOptionalString('content', 0, 500) &&
+             isValidOptionalString('habitId', 1, 100) &&
+             isValidOptionalString('habitTitle', 1, 100) &&
+             (!('streak' in data) || data.streak is number) &&
+             data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && uidUnchanged();
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) && uidNotModified() && fieldUnchanged('createdAt');
+      allow delete: if false; // Users should not be deleted directly via client
+    }
+
+    match /habits/{habitId} {
+      allow read: if isDocOwner();
+      allow create: if isDocOwner() && isValidHabit(request.resource.data) && userIdUnchanged();
+      allow update: if isDocOwner() && isValidHabit(request.resource.data) && userIdNotModified() && fieldUnchanged('createdAt');
+      allow delete: if isDocOwner();
+    }
+
+    match /habitLogs/{logId} {
+      allow read: if isDocOwner();
+      allow create: if isDocOwner() && isValidHabitLog(request.resource.data) && userIdUnchanged();
+      allow update: if isDocOwner() && isValidHabitLog(request.resource.data) && userIdNotModified();
+      allow delete: if isDocOwner();
+    }
+
+    match /journals/{journalId} {
+      allow read: if isDocOwner();
+      allow create: if isDocOwner() && isValidJournal(request.resource.data) && userIdUnchanged();
+      allow update: if isDocOwner() && isValidJournal(request.resource.data) && userIdNotModified() && fieldUnchanged('createdAt');
+      allow delete: if isDocOwner();
+    }
+
+    match /goals/{goalId} {
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow create: if isDocOwner() && isValidGoal(request.resource.data) && userIdUnchanged();
+      allow update: if isDocOwner() && isValidGoal(request.resource.data) && userIdNotModified() && fieldUnchanged('createdAt');
+      allow delete: if isDocOwner();
+    }
+
+    match /posts/{postId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid && isValidPost(request.resource.data);
+      allow update: if false; // Posts are immutable for now
+      allow delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
+    }
+  }
+}
